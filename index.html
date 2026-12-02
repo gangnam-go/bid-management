@@ -909,7 +909,7 @@ body {
         <div class="guide-formula">
           <span class="guide-result">역산 사정률</span> = ( ( <span class="guide-var">실제낙찰금액</span> − <span class="guide-var">A값</span> ) ÷ ( <span class="guide-var">기초금액</span> − <span class="guide-var">A값</span> ) ) ÷ ( <span class="guide-var">낙찰하한율</span> ÷ 100 ) × 100
         </div>
-        <p style="font-size:12px; color:var(--fg-dim); margin-top:8px;">실제 기초금액(예정가격)이 있으면 더 정확한 역산 사정률을 계산합니다. 순공사원가 98%미만 탈락 건은 사정률이 왜곡되므로 평균 계산에서 제외됩니다.</p>
+        <p style="font-size:12px; color:var(--fg-dim); margin-top:8px;">실제 기초금액(예정가격)이 있으면 더 정확한 역산 사정률을 계산합니다. 순공사원가 98%미만으로 내가 탈락한 건도 실제 낙찰가/기초금액으로 역산 사정률을 계산해 평균에 포함합니다(낙찰(배제기준 적용) 건은 실제 기초금액이 입력되지 않은 경우에만 제외).</p>
       </div>
       <div class="guide-section">
         <div class="guide-section-title">🔄 업무 프로세스</div>
@@ -1482,10 +1482,10 @@ function analyzeClient(fillAdj = true) {
     return;
   }
   const curReserve = document.querySelector('input[name="r_reserve"]:checked')?.value || '3';
-  // 목록용: is_completed 전체 (순공사원가 98%미만 포함)
-  // 평균용: 순공사원가 98%미만 + 배제기준 적용 낙찰 제외
+  // 목록용: is_completed 전체
+  // 평균용: 낙찰(배제기준 적용) 중 실제 기초금액이 없는 건만 제외 (실제 기초금액이 있으면 사정률이 정확하므로 포함)
   const completed  = records.filter(r => r.client === client && r.is_completed);
-  const forAvg     = completed.filter(r => r.result_reason !== '순공사원가 98%미만');
+  const forAvg     = completed.filter(r => !isStatExcluded(r));
   const useRecs    = curReserve === '2'
     ? completed.filter(r => (r.reserve_range||'3') === '2')
     : completed;
@@ -1513,6 +1513,11 @@ function analyzeClient(fillAdj = true) {
 }
 
 // ── 역산 사정률 계산 ──────────────────────────
+// 통계 제외 여부: 낙찰(배제기준 적용) 건은 낙찰가로 역산하면 왜곡되지만,
+// 실제 기초금액(real_base)이 있으면 사정률이 정확하므로 통계에 포함한다.
+function isStatExcluded(r) {
+  return r.result_reason === '낙찰(배제기준 적용)' && !r.real_base;
+}
 function calcEffAdj(r) {
   if (!r.is_completed) return null;
   // real_base(실제 예정가격)가 있으면 정확한 공식 사용
@@ -1702,8 +1707,7 @@ function renderStats() {
     .sort((a,b) => b[1].length - a[1].length)
     .map(([client, recs]) => {
       const cWon = recs.filter(r => r.result_reason === '낙찰' || r.result_reason === '낙찰(배제기준 적용)').length;
-      const effRates = recs.filter(r => r.result_reason !== '순공사원가 98%미만'
-        && r.result_reason !== '낙찰(배제기준 적용)')
+      const effRates = recs.filter(r => !isStatExcluded(r))
         .map(r => calcEffAdj(r)).filter(v => v !== null);
       const avg = effRates.length ? effRates.reduce((a,b)=>a+b,0)/effRates.length : null;
       const std = calcStddev(effRates);
@@ -1903,10 +1907,10 @@ window.showHistory = function() {
   const client = gstr('f_client');
   if (!client) { toast('발주처를 먼저 입력하세요', 'error'); return; }
   const curReserve = document.querySelector('input[name="r_reserve"]:checked')?.value || '3';
-  // 목록용: is_completed 전체 (순공사원가 98%미만 포함)
-  // 평균용: 순공사원가 98%미만 + 배제기준 적용 낙찰 제외
+  // 목록용: is_completed 전체
+  // 평균용: 낙찰(배제기준 적용) 중 실제 기초금액이 없는 건만 제외 (실제 기초금액이 있으면 사정률이 정확하므로 포함)
   const completed  = records.filter(r => r.client === client && r.is_completed);
-  const forAvg     = completed.filter(r => r.result_reason !== '순공사원가 98%미만');
+  const forAvg     = completed.filter(r => !isStatExcluded(r));
   const useRecs    = curReserve === '2'
     ? completed.filter(r => (r.reserve_range||'3') === '2')
     : completed;
@@ -1946,11 +1950,9 @@ window.showHistory = function() {
           <td>${r.project||''}</td>
           <td style="text-align:center; color:var(--blue);">±${r.reserve_range||'3'}%</td>
           <td class="td-rate">${
-            r.result_reason === '순공사원가 98%미만'
-              ? '<span style="font-size:11px;color:var(--red);">순공사원가 98%미만 배제</span>'
-              : eff !== null
-                ? `${eff.toFixed(4)}% ${r.real_base ? '<span style="font-size:9px;color:var(--blue);">실측</span>' : ''}`
-                : '<span style="font-size:11px;color:var(--fg-muted);">순공사원가 미제공(98%미만배제)</span>'
+            eff !== null
+              ? `${eff.toFixed(4)}% ${r.real_base ? '<span style="font-size:9px;color:var(--blue);">실측</span>' : ''}${r.result_reason === '순공사원가 98%미만' ? ' <span style="font-size:9px;color:var(--red);">내 투찰 배제</span>' : ''}${isStatExcluded(r) ? ' <span style="font-size:9px;color:var(--fg-muted);">통계 제외</span>' : ''}`
+              : '<span style="font-size:11px;color:var(--fg-muted);">낙찰가 미입력</span>'
           }</td>
         </tr>`).join('')
     : `<tr><td colspan="4" style="text-align:center; color:var(--fg-muted); padding:20px;">데이터 없음</td></tr>`;
