@@ -1987,6 +1987,18 @@ window.onNetInput = function() {
   const hasVal = val !== '' && val !== '0';
   document.getElementById('r_net_y').checked = hasVal;
   document.getElementById('r_net_n').checked = !hasVal;
+  // 빈칸 ↔ 입력 전환 시에만 배제기준 라디오를 바로 활성/비활성 처리
+  // (입력 중 숫자를 고칠 때마다 사용자가 고른 적용/미적용이 덮어써지지 않도록)
+  const wasEnabled = !document.getElementById('r_limit_on').disabled;
+  if (wasEnabled !== hasVal) {
+    document.getElementById('r_limit_on').disabled  = !hasVal;
+    document.getElementById('r_limit_off').disabled = !hasVal;
+    // 기본값은 항상 '미적용' (적용 공고만 사용자가 직접 '적용' 체크)
+    document.getElementById('r_limit_on').checked   = false;
+    document.getElementById('r_limit_off').checked  = true;
+    document.getElementById('limitRadioRow').style.opacity = hasVal ? '1' : '0.35';
+    document.getElementById('limitNoNet').style.display    = hasVal ? 'none' : 'block';
+  }
 };
 window.onNetRadio = function() {
   const isY = document.getElementById('r_net_y').checked;
